@@ -6,7 +6,7 @@ const history: MoveHistoryItem[] = [];
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function renameOrCopyWithRetry(source: string, dest: string, maxRetries = 15, delayMs = 100): Promise<void> {
+async function renameOrCopyWithRetry(source: string, dest: string, maxRetries = 30, delayMs = 100): Promise<void> {
   let copied = false;
   let lastErr: any;
 
@@ -47,7 +47,7 @@ async function renameOrCopyWithRetry(source: string, dest: string, maxRetries = 
   throw lastErr;
 }
 
-export async function moveFile(source: string, destinationDir: string, action: 'A' | 'B' | 'SKIP'): Promise<string> {
+export async function moveFile(source: string, destinationDir: string, action: string): Promise<string> {
   if (action === 'SKIP') {
     history.push({ originalPath: source, newPath: source, action });
     return source;

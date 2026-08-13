@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { MediaItem, MoveAction } from '../../shared/types/ipc'
+import { MediaItem, MoveAction, FolderDest } from '../../shared/types/ipc'
 import { Titlebar } from './components/Titlebar'
 import { Toolbar } from './components/Toolbar'
 import { MediaViewer } from './components/MediaViewer'
@@ -10,8 +10,10 @@ import { motion, AnimatePresence } from 'framer-motion'
 
 export default function App() {
   const [sourceFolder, setSourceFolder] = useState<string | null>(null)
-  const [folderA, setFolderA] = useState<string | null>(null)
-  const [folderB, setFolderB] = useState<string | null>(null)
+  const [folders, setFolders] = useState<FolderDest[]>([
+    { id: 'A', path: null },
+    { id: 'B', path: null }
+  ])
   const [queue, setQueue] = useState<MediaItem[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
   
@@ -23,8 +25,15 @@ export default function App() {
     window.api.loadSession().then((session) => {
       if (session) {
         setSourceFolder(session.sourceFolder)
-        setFolderA(session.folderA)
-        setFolderB(session.folderB)
+        if (session.folders) {
+          setFolders(session.folders)
+        } else {
+          // Migration from old session format
+          setFolders([
+            { id: 'A', path: session.folderA || null },
+            { id: 'B', path: session.folderB || null }
+          ])
+        }
         setQueue(session.queue)
         setCurrentIndex(session.currentIndex)
       }
@@ -35,12 +44,11 @@ export default function App() {
   useEffect(() => {
     window.api.saveSession({
       sourceFolder,
-      folderA,
-      folderB,
+      folders,
       queue,
       currentIndex
     })
-  }, [sourceFolder, folderA, folderB, queue, currentIndex])
+  }, [sourceFolder, folders, queue, currentIndex])
 
   const handleSelectSource = async (path?: string) => {
     const dir = path || await window.api.openDirectory()
@@ -59,14 +67,18 @@ export default function App() {
     }
   }
 
-  const handleSelectFolderA = async (path?: string) => {
+  const handleSelectFolder = async (id: string, path?: string) => {
     const dir = path || await window.api.openDirectory()
-    if (dir) setFolderA(dir)
+    if (dir) {
+      setFolders(prev => prev.map(f => f.id === id ? { ...f, path: dir } : f))
+    }
   }
 
-  const handleSelectFolderB = async (path?: string) => {
-    const dir = path || await window.api.openDirectory()
-    if (dir) setFolderB(dir)
+  const handleAddFolder = () => {
+    if (folders.length < 5) {
+      const nextId = String.fromCharCode(65 + folders.length) // 'A' + length
+      setFolders(prev => [...prev, { id: nextId, path: null }])
+    }
   }
 
   const currentItem = queue[currentIndex] || null
@@ -74,10 +86,16 @@ export default function App() {
 
   const handleAction = useCallback(async (action: MoveAction) => {
     if (!currentItem) return
-    if (action === 'A' && !folderA) { alert('Please select Folder A'); return; }
-    if (action === 'B' && !folderB) { alert('Please select Folder B'); return; }
 
-    const destDir = action === 'A' ? folderA : action === 'B' ? folderB : ''
+    if (action !== 'SKIP') {
+      const folder = folders.find(f => f.id === action)
+      if (!folder || !folder.path) {
+        alert(`Please select Folder ${action}`)
+        return
+      }
+    }
+
+    const destDir = action !== 'SKIP' ? folders.find(f => f.id === action)?.path : ''
     
     // Optimistic UI update
     setCurrentIndex(prev => prev + 1)
@@ -89,7 +107,7 @@ export default function App() {
       setCurrentIndex(prev => prev - 1)
       alert('Failed to move file. See console for details.')
     }
-  }, [currentItem, folderA, folderB])
+  }, [currentItem, folders])
 
   const handleUndo = useCallback(async () => {
     const result = await window.api.undoMove()
@@ -105,10 +123,11 @@ export default function App() {
 
       const key = e.key.toLowerCase()
 
-      if (key === 'a') {
-        handleAction('A')
-      } else if (key === 'b') {
-        handleAction('B')
+      const keyId = key.toUpperCase()
+      if (['A', 'B', 'C', 'D', 'E'].includes(keyId)) {
+        if (folders.some(f => f.id === keyId)) {
+          handleAction(keyId)
+        }
       } else if (e.code === 'Space' || key === 's' || e.key === 'ArrowRight') {
         handleAction('SKIP')
       } else if ((key === 'z' && e.ctrlKey) || e.key === 'ArrowLeft') {
@@ -154,11 +173,10 @@ export default function App() {
       
       <Toolbar 
         sourceFolder={sourceFolder} 
-        folderA={folderA} 
-        folderB={folderB} 
+        folders={folders} 
         onSelectSource={() => handleSelectSource()}
-        onSelectFolderA={() => handleSelectFolderA()}
-        onSelectFolderB={() => handleSelectFolderB()}
+        onSelectFolder={handleSelectFolder}
+        onAddFolder={handleAddFolder}
       />
       
       {isScanning ? (
@@ -183,6 +201,7 @@ export default function App() {
       )}
 
       <ActionToolbar 
+        folders={folders}
         onAction={handleAction} 
         onUndo={handleUndo} 
         disabled={!currentItem || isScanning} 
@@ -204,22 +223,29 @@ export default function App() {
             className="absolute inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-12 backdrop-blur-md"
           >
             <h2 className="text-4xl font-bold mb-12">Drop Folders Here</h2>
-            <div className="flex gap-8 w-full max-w-4xl h-64">
+            <div className="flex gap-4 w-full max-w-6xl h-48 overflow-x-auto p-4 shrink-0">
               <DropZone 
                 label="Set Source" 
                 color="border-gray-500 hover:bg-gray-800 text-gray-400" 
                 onDrop={(path) => { handleSelectSource(path); setIsDragging(false) }} 
               />
-              <DropZone 
-                label="Set Folder A" 
-                color="border-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:bg-opacity-20 text-[var(--color-accent)]" 
-                onDrop={(path) => { handleSelectFolderA(path); setIsDragging(false) }} 
-              />
-              <DropZone 
-                label="Set Folder B" 
-                color="border-blue-600 hover:bg-blue-600 hover:bg-opacity-20 text-blue-500" 
-                onDrop={(path) => { handleSelectFolderB(path); setIsDragging(false) }} 
-              />
+              {folders.map((folder, index) => {
+                const COLORS = [
+                  'border-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:bg-opacity-20 text-[var(--color-accent)]',
+                  'border-blue-600 hover:bg-blue-600 hover:bg-opacity-20 text-blue-500',
+                  'border-green-600 hover:bg-green-600 hover:bg-opacity-20 text-green-500',
+                  'border-yellow-600 hover:bg-yellow-600 hover:bg-opacity-20 text-yellow-500',
+                  'border-red-600 hover:bg-red-600 hover:bg-opacity-20 text-red-500'
+                ]
+                return (
+                  <DropZone 
+                    key={folder.id}
+                    label={`Set Folder ${folder.id}`} 
+                    color={COLORS[index % COLORS.length]} 
+                    onDrop={(path) => { handleSelectFolder(folder.id, path); setIsDragging(false) }} 
+                  />
+                )
+              })}
             </div>
           </motion.div>
         )}

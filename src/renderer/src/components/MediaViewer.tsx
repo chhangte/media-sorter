@@ -8,7 +8,6 @@ interface MediaViewerProps {
 }
 
 export function MediaViewer({ current, next }: MediaViewerProps) {
-  const videoRef = useRef<HTMLVideoElement>(null)
   const [thumbUrl, setThumbUrl] = useState<string | null>(null)
 
   const isUnsupportedVideo = current?.type === 'video' && current.filename.toLowerCase().endsWith('.mov')
@@ -26,12 +25,7 @@ export function MediaViewer({ current, next }: MediaViewerProps) {
     return () => { active = false }
   }, [current, isUnsupportedVideo])
 
-  useEffect(() => {
-    if (current?.type === 'video' && !isUnsupportedVideo && videoRef.current) {
-      videoRef.current.load()
-      videoRef.current.play().catch(() => {})
-    }
-  }, [current, isUnsupportedVideo])
+
 
   if (!current) {
     return <div className="flex-1 flex items-center justify-center text-gray-500">No media to display. Select folders and start sorting.</div>
@@ -67,7 +61,7 @@ export function MediaViewer({ current, next }: MediaViewerProps) {
               </div>
             </div>
           ) : (
-            <video ref={videoRef} src={srcPath} className="w-full h-full object-contain" autoPlay loop muted controls={false} />
+            <VideoPlayer src={srcPath} />
           )}
         </motion.div>
       </AnimatePresence>
@@ -75,9 +69,52 @@ export function MediaViewer({ current, next }: MediaViewerProps) {
       {/* Preload next item */}
       {next && nextPath && (
         <div style={{ display: 'none' }}>
-          {next.type === 'image' ? <img src={nextPath} /> : <video src={nextPath} preload="auto" />}
+          {next.type === 'image' ? <img key={nextPath} src={nextPath} /> : <VideoPlayer key={nextPath} src={nextPath} preload="auto" />}
         </div>
       )}
     </div>
+  )
+}
+
+function VideoPlayer({ src, preload }: { src: string; preload?: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+
+    // In React 18 Strict Mode, components mount, unmount, and remount. 
+    // If the cleanup removed the src, React won't know to put it back because it thinks it hasn't changed.
+    // We must manually restore it.
+    if (video.getAttribute('src') !== src) {
+      video.setAttribute('src', src)
+    }
+
+    video.load()
+    if (!preload) {
+      video.play().catch(() => {})
+    }
+
+    return () => {
+      // Aggressively clear the source on unmount to release file locks
+      if (video) {
+        video.pause()
+        video.removeAttribute('src')
+        video.load()
+      }
+    }
+  }, [src, preload])
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      className="w-full h-full object-contain"
+      autoPlay={!preload}
+      loop
+      muted
+      controls={false}
+      preload={preload}
+    />
   )
 }

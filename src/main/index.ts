@@ -82,7 +82,7 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('move-file', async (_, source: string, destinationDir: string, action: 'A' | 'B' | 'SKIP') => {
+  ipcMain.handle('move-file', async (_, source: string, destinationDir: string, action: string) => {
     return await moveFile(source, destinationDir, action)
   })
 
